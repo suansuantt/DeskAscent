@@ -1,0 +1,575 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk Ascent</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; overflow:hidden; background:#f7f8fa; color:#162332 }
+  main,canvas { position:absolute; left:50%; top:50%; width:1080px; height:720px; background:white }
+  main>* { position:absolute; display:flex; align-items:center; border:0; padding:0; white-space:pre }
+  button { cursor:pointer; border-radius:4px }
+  button:hover { filter:brightness(.95) }
+  button:focus-visible,input:focus { outline:2px solid #1753aa }
+  input { padding:0 12px; border-radius:3px }
+</style>
+<body>
+<script>
+(() => {
+'use strict'
+document.currentScript.remove()
+const names = ['Signal gate','Waypoint route','Pulse replay','Priority queue','Digit splice',
+  'Open slot','Hidden ranks','Record transfer','Fine aim','Invoice check','Exact copy',
+  'Double entry','Overlays','Dispatch order','Near twins','Linked switches','File desk',
+  'Flash lookup','Change scan','Cell formulas']
+const range = n => Array.from({length:n},(_,i)=>i)
+const deck = [...range(20),...range(20),0,11,2,13,4,16,6,17,1,7]
+const today = () => new Date().toISOString().slice(0,10)
+const sum = a => a.reduce((s,x)=>s+x,0)
+const same = (a,b) => JSON.stringify(a)===JSON.stringify(b)
+const sorted = a => [...a].sort((a,b)=>a-b)
+const pad = i => String(i).padStart(2,'0')
+const cells = (p,n) => [p-1,p+1,p-n,p+n].filter(x=>x>=0 && x<n*n && Math.abs(x%n-p%n)<=1)
+
+// Each trial derives its own random stream from the UTC course date and position.
+function trial(day,i) {
+  const k = 1+Math.floor(i/10), id = deck[i]
+  let seed = 1
+  for(const c of day+'/'+i) seed = Math.imul(seed^c.charCodeAt(0),16777619)>>>0
+  const int = n => {
+    seed = (Math.imul(1664525,seed)+1013904223)>>>0
+    return Math.floor(seed/4294967296*n)
+  }
+  const pick = a => a[int(a.length)]
+  const sample = (a,n=a.length) => {
+    const pool = [...a]
+    return range(n).map(()=>pool.splice(int(pool.length),1)[0])
+  }
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+  const code = n => range(n).map(()=>pick(chars)).join('')
+  const q = {id, name:names[id], k, limit:30, cues:[], hold:1600-100*k, brief:'Read the instructions and use the visible controls.'}
+  function ask(kind,prompt,answer,data={},limit=30) {
+    return Object.assign(q,{kind,prompt,answer,limit},data)
+  }
+  const order = int(k<3?2:5)
+  const rule = ['in order','in reverse','odd positions first','even positions first','with the first item last'][order]
+  const reorder = a => [a,[...a].reverse(),...[0,1].map(p=>a.filter((_,j)=>j%2===p).concat(a.filter((_,j)=>j%2!==p))),[...a.slice(1),a[0]]][order]
+  const n = k<2?4:k<4?5:6, all = range(n*n)
+  const mirror = int(k===1?2:4)
+  const flip = x => (mirror&2?n-1-Math.floor(x/n):Math.floor(x/n))*n+(mirror&1?n-1-x%n:x%n)
+  const transform = ['unchanged','mirrored left to right','mirrored top to bottom','rotated 180 degrees'][mirror]
+  switch(id) {
+    case 0: {
+      const shapes = ['circle','diamond','triangle'].flatMap(shape=>['blue','orange','purple'].map(c=>c+' '+shape))
+      const target = pick(shapes)
+      const decoys = shapes.filter(x=>x!==target && x.split(' ').some((v,j)=>target.split(' ')[j]===v))
+      q.brief = 'Click the '+target+' or press Space when it appears. An early response fails.'
+      q.cues = ['+',...range(1+int(k+2)).map(()=>pick(decoys))]
+      return ask('signal',q.brief,0,{target},4)
+    }
+    case 1: {
+      const n = 5+k, end = n*n-1, mark = n+int(n*(n-2))
+      for(;;) {
+        const walls = sample(range(end).filter(x=>x && x!==mark),Math.floor(n*n/4))
+        function shortest(start,goal) {
+          const queue = [[start,[]]], seen = new Set(walls.concat(start))
+          for(const [p,path] of queue) {
+            if(p===goal) return path
+            for(const x of cells(p,n)) if(!seen.has(x)) {
+              seen.add(x)
+              queue.push([x,path.concat(x)])
+            }
+          }
+        }
+        const a = shortest(0,mark), b = shortest(mark,end)
+        if(a && b && a.length+b.length<=4*n)
+          return ask('grid','Click the shortest path from S through A to F. No diagonals.',a.concat(b),{n,mark,walls},50)
+      }
+    }
+    case 2: {
+      const seq = range(5+3*k).map(()=>pick(all))
+      q.brief = 'Remember each flash. A new Watch number counts as a new flash, even on the same cell.'
+      q.cues = seq.map(x=>[x])
+      return ask('grid','Replay '+rule+'. Grid '+transform+'.',reorder(seq).map(flip),{n})
+    }
+    case 3: {
+      const zone = pick(['East','West']), waits = sample(range(95),5+k)
+      const rows = sample(waits.map((t,j)=>['Q'+(100+j),j<4?zone:pick(['East','West']),1+int(5),5+t]))
+      const count = k<3?2:3
+      const ans = range(rows.length).filter(j=>rows[j][1]===zone).sort((a,b)=>rows[b][2]-rows[a][2]||rows[b][3]-rows[a][3])
+      return ask('rows',`Pick ${count} ${zone} jobs. Highest priority number first, then longest wait.`,ans.slice(0,count),{head:['Job','Zone','Priority','Wait (min)'],rows})
+    }
+    case 4: {
+      const digits = sample(range(4))
+      q.cues = range(1+3*k).map(()=>String(int(10000)).padStart(4,'0'))
+      q.brief = 'Remember the four-digit groups, including zeros. Positions start at 1.'
+      const ans = reorder(q.cues).map(g=>digits.map(x=>g[x]).join('')).join('')
+      return ask('edit',`Groups ${rule}. Read digits ${digits.map(x=>x+1).join('')} within each. No spaces.`,ans,{},40)
+    }
+    case 5: {
+      const len = k<3?2:3, start = int(13-len)
+      const busy = range(3+Math.floor(k/2)).map(()=>range(12).map(x=>(x<start||x>=start+len)&&int(3)===0))
+      const ans = range(13-len).find(x=>busy.every(row=>!row.slice(x,x+len).some(Boolean)))
+      return ask('calendar',`Click the earliest start with ${len} consecutive free slots for every team.`,ans,{busy},25)
+    }
+    case 6: {
+      const seq = sample(all,[7,10,13,17,21][k-1])
+      q.brief = 'Remember the numbered cells. The order will be revealed later.'
+      q.cues = [seq]
+      q.hold = 3200-360*k
+      return ask('grid',`Click numbers 1–${seq.length}, ${rule}.`,reorder(seq),{n})
+    }
+    case 7: {
+      const source = {Project:code(k+3),Bay:pick('ABCD')+'-'+pad(int(100)),Owner:pick(['Torres','Garcia','Walker','Taylor']),Units:String(101+int(880)),Lot:code(k+4)}
+      const fields = sample(Object.keys(source),Math.min(5,k+1))
+      return ask('form','Read the source record. Fill only the requested fields on the Entry tab and save.',fields.map(f=>source[f]),{source,fields},55)
+    }
+    case 8: {
+      const spots = sample(range(48),12+6*k).map(p=>[p,pick(['orange ring','blue circle','orange diamond','purple triangle'])])
+      const ans = int(spots.length)
+      spots[ans][1] = 'orange circle'
+      return ask('aim','Click the solid orange circle. One shot only.',ans,{spots},10)
+    }
+    case 9: {
+      const rows = sample(range(4+k).map(j=>['Item '+(j+1),2+int(5),125+int(861),j===0?'Due':j===1?'Paid':pick(['Paid','Due'])]))
+      return ask('edit','For Due rows only, sum units × cents per unit. Enter whole cents.',String(sum(rows.map(r=>r[3]==='Due'?r[1]*r[2]:0))),{head:['Line','Units','Cents per unit','State'],rows},45)
+    }
+    case 10: {
+      const line = range(3+k).map(()=>code(4)+pick('-_/:')+code(2+k).toLowerCase()).join('  ')
+      return ask('edit','Copy exactly. Preserve case and two spaces between groups.',line,{line},45)
+    }
+    case 11: {
+      const ans = sample(range(5+k),k<3?2:3)
+      const rows = range(5+k).map(j=>{
+        const a = code(6+2*k), x = int(a.length)
+        const b = a.slice(0,x)+pick(chars.replace(a[x],''))+a.slice(x+1)
+        return [pad(j+1),a,ans.includes(j)?b:a]
+      })
+      return ask('rows',`Select all ${ans.length} mismatched rows in any order.`,sorted(ans),{head:['Line','Original','Import'],rows,unordered:true})
+    }
+    case 12: case 18: {
+      const a = sample(all,4+k), other = all.filter(x=>!a.includes(x))
+      const b = id===12 ? sample(a,2).concat(sample(other,2+k)) : sample(all,2+k)
+      const xor = (a,b)=>all.filter(x=>a.includes(x)!==b.includes(x))
+      q.cues = [a,id===12?b:xor(a,b)]
+      q.brief = 'Remember both patterns separately. The selection rule comes later.'
+      const mode = int(3)
+      const set = id===18?b:[xor(a,b),a.filter(x=>b.includes(x)),[...new Set(a.concat(b))]][mode]
+      const what = id===18?'that changed':['lit exactly once','lit twice','lit at least once'][mode]
+      return ask('grid',`Select all cells ${what}. Grid ${transform}.`,sorted(set.map(flip)),{n,unordered:true})
+    }
+    case 13: {
+      const methods = sample(['Air','Rail','Road'])
+      const rows = sample(range(90),3+k).map(x=>[code(4),pick(methods),10+x])
+      const ans = range(rows.length).sort((a,b)=>methods.indexOf(rows[a][1])-methods.indexOf(rows[b][1])||rows[a][2]-rows[b][2])
+      return ask('rows','Select all rows in order. '+methods.join(' → ')+'. Lightest first within each group.',ans,{head:['Parcel','Method','Weight'],rows},40)
+    }
+    case 14: {
+      const pairs = sample('form/from trail/trial slate/stale filed/field quiet/quite angle/angel dairy/diary plate/pleat trace/crate coast/coats share/shear brake/break spear/spare'.split(' '),3+k).map(x=>sample(x.split('/')))
+      q.cues = pairs.map(x=>x[0])
+      q.brief = 'Remember the exact spelling of each word.'
+      const target = pick(q.cues), choices = sample([target,...pairs.slice(0,3).map(x=>x[1])])
+      return ask('choice','Which word appeared?',choices.indexOf(target),{choices},15)
+    }
+    case 15: {
+      const start = range(4+k).map(()=>int(2)), ans = sorted(sample(range(start.length),2+k))
+      const lights = picks=>start.map((x,j)=>x^Number(picks.includes(j))^Number(picks.includes(j-1)))
+      return ask('switch','Match the target. Each switch flips itself and its right neighbor. No wraparound.',ans,{lights,target:lights(ans)})
+    }
+    case 16: {
+      const folders = ['Legal','Ledger','Research','Review'], dest = int(4)
+      const files = sample(range(4+k).map(j=>[code(4)+'.'+(j<2?'csv':pick(['csv','pdf','txt'])),j===0?3:j===1?1:1+int(4)]))
+      const ans = range(files.length).filter(j=>files[j][0].endsWith('.csv')&&files[j][1]>=3)
+      return ask('files',`Move all CSV files at R3 or later to ${folders[dest]}. Leave the rest.`,ans.concat(dest),{files,folders},35)
+    }
+    case 17: {
+      const rows = sample(range(899),4+k).map(x=>['K'+(100+x),code(4)])
+      const keys = sample(rows,2+Math.floor(k/2))
+      q.cues = keys.map(x=>x[0])
+      q.brief = 'Remember each lookup key in order.'
+      return ask('edit','Join the matching values in flash order, separated by hyphens.',keys.map(x=>x[1]).join('-'),{head:['Key','Value'],rows},38)
+    }
+    case 19: {
+      const rows = range(5).map(y=>[y+1,...range(5).map(()=>10+int(90))])
+      let total = 0
+      const formula = sample(range(25),2+k).map((p,j)=>{
+        const y = Math.floor(p/5), x = p%5, neg = j && int(2)
+        total += rows[y][1+x]*(neg?-1:1)
+        return (j?(neg?' − ':' + '):'')+'ABCDE'[x]+(y+1)
+      }).join('')
+      return ask('edit','Calculate '+formula,String(total),{head:['','A','B','C','D','E'],rows},36)
+    }
+  }
+}
+
+// The two renderers share coordinates and actions. Image creates no task elements.
+const ink='#162332', muted='#526478', pale='#edf1f6', blue='#1753aa', green='#096850', red='#b13729'
+let image=false, root, ctx, targets, bar, raf, timeout
+let day, rows, stages, index, q, phase, deadline, started, runStart, cue, outcome, report
+let picks, dest, entry, values, focus, caret, selectAll
+function resize() {
+  root.style.transform='translate(-50%,-50%) scale('+Math.min(innerWidth/1080,innerHeight/720)+')'
+}
+function mount(mode) {
+  image=mode
+  root=document.createElement(image?'canvas':'main')
+  root.width=1080
+  root.height=720
+  ctx=image?root.getContext('2d'):null
+  document.body.replaceChildren(root)
+  resize()
+  if(image) root.onclick = e=>{
+    const r=root.getBoundingClientRect(), x=(e.clientX-r.left)*1080/r.width, y=(e.clientY-r.top)*720/r.height
+    const hit=targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
+    if(hit) hit.fn()
+  }
+  home()
+}
+window.onresize=resize
+function node(tag,x,y,w,h) {
+  const el=document.createElement(tag)
+  Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+  root.append(el)
+  return el
+}
+function box(text,x,y,w,h,fn=null,opt={}) {
+  const {bg=fn?pale:'white',fg=ink,size=19,bold=false,left=false,mono=false}=opt
+  const font=(bold?'600 ':'400 ')+size+'px '+(mono?'monospace':'Arial, sans-serif')
+  if(image) {
+    if(fn) targets.push({x,y,w,h,fn})
+    ctx.fillStyle=bg
+    ctx.fillRect(x,y,w,h)
+    ctx.font=font
+    ctx.textAlign=left?'left':'center'
+    ctx.textBaseline='middle'
+    ctx.fillStyle=fg
+    ctx.fillText(text,left?x+12:x+w/2,y+h/2,w-8)
+    return
+  }
+  const el=node(fn?'button':'div',x,y,w,h)
+  Object.assign(el.style,{background:bg,color:fg,font,justifyContent:left?'flex-start':'center',paddingLeft:left?'12px':'0'})
+  el.textContent=text
+  if(fn) el.onclick=fn
+  return el
+}
+const primary={bg:blue,fg:'white',bold:true}
+const title={left:true,bold:true,size:30}
+const subtle={fg:muted,size:17}
+function shape(name,x,y,d,fn) {
+  const [color,kind]=name.split(' '), c={orange:'#ea601d',blue:'#146aca',purple:'#753cd1'}[color]
+  const pts=kind==='diamond'?[[.5,0],[1,.5],[.5,1],[0,.5]]:kind==='triangle'?[[.5,0],[1,1],[0,1]]:null
+  const el=box('',x,y,d,d,fn,{bg:'white'})
+  if(image) {
+    ctx.beginPath()
+    if(pts) pts.forEach(([u,v])=>ctx.lineTo(x+d*u,y+d*v))
+    else ctx.arc(x+d/2,y+d/2,kind==='ring'?d/2-2:d/2,0,Math.PI*2)
+    if(kind==='ring') {ctx.lineWidth=3;ctx.strokeStyle=c;ctx.stroke()}
+    else {ctx.fillStyle=c;ctx.fill()}
+  } else {
+    el.setAttribute('aria-label',name)
+    if(pts) el.style.clipPath='polygon('+pts.map(([u,v])=>u*100+'% '+v*100+'%').join(',')+')'
+    else el.style.borderRadius='50%'
+    if(kind==='ring') el.style.border='3px solid '+c
+    else el.style.background=c
+  }
+}
+function input(j,label,x,y,w) {
+  if(!image) {
+    const el=node('input',x,y,w,44)
+    el.setAttribute('aria-label',label)
+    el.autocomplete='off'
+    el.spellcheck=false
+    el.maxLength=140
+    el.style.font='17px monospace'
+    el.style.background=pale
+    el.value=values[j]
+    el.oninput=()=>values[j]=el.value
+    if(j===focus) el.focus()
+    return
+  }
+  const active=focus===j, val=values[j]
+  const line=active&&!selectAll?val.slice(0,caret)+'|'+val.slice(caret):val
+  box(line,x,y,w,44,()=>{focus=j;caret=val.length;selectAll=false;render()},{mono:true,left:true,size:17,bg:active?'#dceaff':pale,fg:active&&selectAll?blue:ink})
+}
+function choose(j) {
+  if(q.walls && !cells(picks.at(-1)??0,q.n).includes(j)) return
+  if(!q.walls && q.id!==2 && picks.includes(j)) return
+  picks.push(j)
+  if(picks.length===q.answer.length) submit(q.unordered?sorted(picks):picks)
+  else render()
+}
+function toggle(j) {
+  picks=picks.includes(j)?picks.filter(x=>x!==j):picks.concat(j)
+  render()
+}
+function grid(cueCells) {
+  const {n,walls,mark}=q, step=Math.floor(388/n)
+  for(const j of range(n*n)) {
+    const lit=cueCells?.includes(j), wall=walls?.includes(j), picked=picks.includes(j)
+    let value=lit&&q.id===6?cueCells.indexOf(j)+1:''
+    if(walls) value=j===0?'S':j===mark?'A':j===n*n-1?'F':''
+    else if(picked) value=q.unordered?'✓':picks.lastIndexOf(j)+1
+    const color=wall?ink:lit?blue:walls&&j===(picks.at(-1)??0)?green:picked?'#bbd7fc':pale
+    const el=box(String(value),540-n*step/2+j%n*step,202+Math.floor(j/n)*step,step-3,step-3,
+      wall||cueCells?null:()=>choose(j),{bg:color,fg:lit||color===green?'white':ink,bold:true})
+    if(el) el.setAttribute('aria-label',`Row ${1+Math.floor(j/n)}, column ${1+j%n} ${wall?'blocked':lit&&!value?'lit':value}`)
+  }
+}
+function table() {
+  const w=900/q.head.length
+  ;[q.head,...q.rows].forEach((row,r)=>{
+    const j=r-1, click=r&&q.kind==='rows'?()=>choose(j):null
+    row.forEach((s,c)=>{
+      const rank=picks.indexOf(j)
+      const prefix=c===0&&rank>=0?'['+(rank+1)+'] ':''
+      box(prefix+s,90+c*w,194+r*36,w-1,35,click,{bg:r===0?ink:rank>=0?'#bbd7fc':r%2?pale:'#f8fafc',fg:r===0?'white':ink,mono:true,size:17})
+    })
+  })
+}
+function taskView() {
+  if(phase==='cue') {
+    const item=q.cues[cue]
+    if(Array.isArray(item)) grid(item)
+    else if(q.id===0 && item!=='+') shape(item,480,330,120,()=>submit(0))
+    else box(item,210,300,660,160,q.id===0?()=>submit(0):null,{mono:true,size:60,bold:true,bg:'white'})
+    return
+  }
+  if(q.rows) table()
+  switch(q.kind) {
+    case 'signal': shape(q.target,480,330,120,()=>submit(0)); break
+    case 'aim':
+      box('',74,190,932,420,()=>submit(-1),{bg:'white'})
+      q.spots.forEach(([p,s],j)=>shape(s,120+p%8*116,210+Math.floor(p/8)*70,36-4*q.k,()=>submit(j)))
+      break
+    case 'grid': grid(); break
+    case 'calendar':
+      range(12).forEach(j=>{
+        const x=112+j*76
+        box(pad(9+Math.floor(j/2))+':'+(j%2?'30':'00'),x,243,73,42,()=>submit(j),primary)
+        q.busy.forEach((team,r)=>box(team[j]?'Busy':'Free',x,289+r*50,73,46,null,{bg:team[j]?'#c9d6e5':'#f6f8fb',size:16}))
+      })
+      q.busy.forEach((_,r)=>box('Team '+(r+1),24,289+r*50,85,46,null,{size:16}))
+      break
+    case 'edit':
+      if(q.line) box(q.line,26,294,1028,80,null,{size:15,mono:true})
+      input(0,'Answer',50,580,808)
+      box('Submit',874,580,156,44,()=>submit(values[0]),primary)
+      break
+    case 'form': {
+      const tab=on=>{entry=on;focus=0;caret=values[0].length;selectAll=false;render()}
+      box('Source',294,208,240,46,()=>tab(false),entry?{}:primary)
+      box('Entry',546,208,240,46,()=>tab(true),entry?primary:{})
+      ;(entry?q.fields:Object.keys(q.source)).forEach((f,j)=>{
+        box(f,270,280+56*j,165,44,null,{left:true,bold:true})
+        if(entry) input(j,f,440,280+56*j,350)
+        else box(q.source[f],440,280+56*j,350,44,null,{left:true,mono:true,bg:pale})
+      })
+      if(entry) box('Save record',425,585,230,46,()=>submit(values),primary)
+      break
+    }
+    case 'choice':
+      q.choices.forEach((s,j)=>box(s,105+j*220,340,205,76,()=>submit(j),{mono:true,size:24}))
+      break
+    case 'switch': {
+      const data=q.lights(picks)
+      for(const row of [0,1]) {
+        box(row?'Current':'Target',45,264+100*row,140,66,null,{bold:true})
+        ;(row?data:q.target).forEach((on,j)=>box(on?'On':'Off',190+j*88,264+100*row,82,66,row?()=>toggle(j):null,on?primary:{bg:pale}))
+      }
+      box('Confirm',425,540,230,46,()=>submit(sorted(picks)),primary)
+      break
+    }
+    case 'files':
+      q.files.forEach(([file,revision],j)=>box(file+'    R'+revision,180,202+j*46,350,42,()=>toggle(j),picks.includes(j)?primary:{mono:true}))
+      q.folders.forEach((f,j)=>box(f,570,202+j*53,320,46,()=>{dest=j;render()},j===dest?primary:{}))
+      box('Move selected',570,493,320,50,()=>submit([...sorted(picks),dest]),primary)
+      break
+  }
+  if(['grid','rows'].includes(q.kind)) {
+    box(picks.length+' / '+q.answer.length+(q.walls?' moves':' selected'),316,607,240,44)
+    box('Undo',568,607,158,44,()=>{picks.pop();render()})
+  }
+}
+
+function render() {
+  if(image) {
+    targets=[]
+    ctx.fillStyle='white'
+    ctx.fillRect(0,0,1080,720)
+  } else root.replaceChildren()
+  box('Desk Ascent',34,22,275,52,null,title)
+  box(day+' UTC',708,25,228,46,null,subtle)
+  if(phase==='home') {
+    for(const [b,label] of [[false,'Code'],[true,'Image']])
+      box(label,b?545:395,25,140,46,()=>mount(b),image===b?primary:{})
+    box('Daily challenge',100,154,880,80,null,{size:44,bold:true})
+    box('5 stages     /     50 trials     /     20 task types',100,236,880,48,null,{mono:true,size:22})
+    const rules=['Earn a flag with 7 correct answers in a stage. Collect all five to reach the summit.',
+      'Watch each numbered cue. Some instructions appear only after the last cue.',
+      'Full selections submit automatically. Press Enter to submit typed answers.',
+      'Use visible controls only. No clipboard, source inspection or hidden state.']
+    rules.forEach((s,j)=>box(s,50,326+j*41,980,36,null,{fg:muted}))
+    box('Start climb',375,542,330,60,start,primary)
+    box('Accuracy first. Time on correct answers breaks ties.',100,629,880,46,null,subtle)
+    return
+  }
+  if(phase==='finish') {
+    const status=report.complete?(report.flags===5?'Summit reached':'Run complete'):'Run stopped'
+    box(status,160,100,760,58,null,{size:36,bold:true})
+    box(`${report.correct} / ${rows.length} correct     ·     ${report.flags} / 5 flags     ·     ${(report.correctMs/1000).toFixed(2)} s on correct trials`,45,168,990,50)
+    ;['Stage','Correct','Flag','Correct time'].forEach((s,j)=>box(s,120+210*j,240,209,47,null,{bg:ink,fg:'white'}))
+    stages.forEach((s,j)=>[pad(j+1),s.hits+' / 10',s.hits>=7?'Earned':'Missed',(s.ms/1000).toFixed(2)+' s'].forEach((v,c)=>box(v,120+210*c,290+j*48,209,46,null,{bg:pale})))
+    box('New run',248,575,280,54,home)
+    box('Export JSON',552,575,280,54,download,primary)
+    return
+  }
+  box(`Stage ${q.k} / 5   ·   Trial ${index%10+1} / 10   ·   ${rows.filter(r=>r.result==='correct').length} correct`,275,24,440,48)
+  box('End',935,26,97,44,()=>finish(false))
+  if(phase==='gate') {
+    const hits=stages.at(-1).hits
+    box(hits>=7?'Flag earned':'Flag missed',200,255,680,74,null,{bold:true,size:38})
+    box(hits+' / 10 correct. Stage '+(q.k+1)+' starts next.',160,340,760,60)
+    return
+  }
+  box(q.name,36,83,600,48,null,title)
+  const label=phase==='cue'?'Watch '+pad(cue+1):phase==='active'?'Respond · '+q.limit+' s':phase==='brief'?'Get ready':'Result'
+  box(label,800,86,230,44,null,{bold:true,fg:blue})
+  box(phase==='active'?q.prompt:q.brief,36,137,1008,42,null,{left:true})
+  if(phase==='feedback') {
+    box(outcome.toUpperCase(),200,282,680,80,null,{bold:true,size:40,fg:outcome==='correct'?green:red})
+    box(rows.at(-1).ms+' ms',200,370,680,48)
+  } else if(phase==='brief') box('Trial '+pad(index+1)+' of 50',190,304,700,84,null,{size:34,bold:true})
+  else taskView()
+  if(!image) {
+    bar=node('div',48,679,984,5)
+    bar.style.background=blue
+    bar.style.transformOrigin='left'
+  }
+  progress()
+}
+function progress() {
+  const fraction=Math.max(0,Math.min(1,(deadline-performance.now())/(deadline-started)))
+  if(image) {
+    ctx.fillStyle=pale
+    ctx.fillRect(48,679,984,5)
+    ctx.fillStyle=blue
+    ctx.fillRect(48,679,984*fraction,5)
+  } else bar.style.transform='scaleX('+fraction+')'
+}
+function show(state,ms,next) {
+  clearTimeout(timeout)
+  cancelAnimationFrame(raf)
+  phase=state
+  started=performance.now()
+  deadline=started+ms
+  render()
+  function frame(){progress();raf=requestAnimationFrame(frame)}
+  raf=requestAnimationFrame(frame)
+  timeout=setTimeout(next,ms)
+}
+function home() {
+  day=today()
+  phase='home'
+  render()
+}
+function start() {
+  rows=[]
+  stages=[]
+  runStart=performance.now()
+  nextTrial()
+}
+function nextTrial() {
+  index=rows.length
+  q=trial(day,index)
+  cue=-1
+  picks=[]
+  values=range(q.fields?.length||1).map(()=>'')
+  entry=selectAll=false
+  focus=caret=0
+  dest=-1
+  function advance() {
+    if(++cue<q.cues.length) show('cue',q.hold,advance)
+    else show('active',q.limit*1000,()=>submit(null))
+  }
+  show('brief',q.cues.length?2200:1400,advance)
+}
+function submit(value) {
+  const early=phase==='cue'&&q.id===0
+  if(!early&&phase!=='active') return
+  const now=performance.now(), ms=Math.round((Math.min(now,deadline)-started)*10)/10
+  // Grid interaction already enforces adjacency, walls and the shortest move count.
+  const ok=q.walls?value?.length===q.answer.length&&value.includes(q.mark)&&value.at(-1)===q.n*q.n-1:same(value,q.answer)
+  outcome=early?'early':now>=deadline||value===null?'timeout':ok?'correct':'wrong'
+  rows.push({trial:index+1,stage:q.k,task:q.name,result:outcome,ms})
+  if(rows.length%10===0) {
+    const hits=rows.slice(-10).filter(x=>x.result==='correct')
+    stages.push({hits:hits.length,ms:sum(hits.map(x=>x.ms))})
+  }
+  show('feedback',1250,()=>{
+    if(rows.length===50) finish(true)
+    else if(rows.length%10===0) show('gate',2500,nextTrial)
+    else nextTrial()
+  })
+}
+function finish(complete) {
+  clearTimeout(timeout)
+  cancelAnimationFrame(raf)
+  phase='finish'
+  const hits=rows.filter(r=>r.result==='correct')
+  report={version:1,day,mode:image?'Image':'Code',complete,flags:stages.filter(s=>s.hits>=7).length,
+    correct:hits.length,correctMs:Math.round(sum(hits.map(x=>x.ms))*10)/10,elapsedMs:Math.round(performance.now()-runStart),stages,rows}
+  render()
+}
+function download() {
+  const a=document.createElement('a')
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
+  a.download='desk-ascent-'+day+'-'+report.mode+'.json'
+  a.click()
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000)
+}
+document.onpaste=document.ondrop=e=>e.preventDefault()
+window.onkeydown=e=>{
+  if(phase!=='active'&&phase!=='cue') return
+  if(q.id===0&&e.code==='Space') {
+    e.preventDefault()
+    if(!e.repeat) submit(0)
+    return
+  }
+  if(phase!=='active'||!(q.kind==='edit'||entry)) return
+  if(e.key==='Enter'&&(image||e.target.tagName==='INPUT')) {
+    e.preventDefault()
+    submit(entry?values:values[0])
+    return
+  }
+  if(!image) return
+  let v=values[focus]
+  if(e.ctrlKey||e.metaKey) {
+    if(e.key.toLowerCase()!=='a') return
+    selectAll=true
+    e.preventDefault()
+    render()
+    return
+  }
+  if(e.key==='Tab') {
+    focus=(focus+(e.shiftKey?-1:1)+values.length)%values.length
+    caret=values[focus].length
+  } else if(e.key==='ArrowLeft'||e.key==='ArrowRight') caret=Math.max(0,Math.min(v.length,caret+(e.key==='ArrowLeft'?-1:1)))
+  else if(e.key==='Home') caret=0
+  else if(e.key==='End') caret=v.length
+  else if(e.key==='Backspace'||e.key==='Delete'||/^[ -~]$/.test(e.key)) {
+    if(selectAll){v='';caret=0}
+    if(e.key==='Backspace') {
+      if(caret>0){v=v.slice(0,caret-1)+v.slice(caret);caret--}
+    } else if(e.key==='Delete') v=v.slice(0,caret)+v.slice(caret+1)
+    else if(v.length<140){v=v.slice(0,caret)+e.key+v.slice(caret);caret++}
+    values[focus]=v
+  } else return
+  e.preventDefault()
+  selectAll=false
+  render()
+}
+mount(false)
+})()
+</script>
+</body>
+</html>
